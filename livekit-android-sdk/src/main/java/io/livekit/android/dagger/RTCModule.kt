@@ -93,6 +93,25 @@ internal object RTCModule {
     private const val DEFAULT_FIELD_TRIALS = "WebRTC-IceHandshakeDtls/Enabled/"
 
     /**
+     * libwebrtc field trials given to each [PeerConnectionFactory] instead of the process.
+     *
+     * [DEFAULT_FIELD_TRIALS] goes to libwebrtc's global string, which `FreeFactory` clears whenever
+     * any factory is disposed, and [hasInitializedWebrtc] keeps it from being set again: from the
+     * second room on, the global trials are gone. Trials that every room needs go here.
+     *
+     * `WebRTC-Video-DiscardPacketsWithUnknownSsrc` drops video packets whose SSRC has no receiver
+     * instead of creating a default receive stream for them. Disabling a remote track
+     * (`VideoTrack.setShouldReceive(false)`) destroys and recreates its receive stream with the same
+     * SSRC, so a packet already in flight to the old one looks unsignaled. The default stream then
+     * fails to be created (the SSRC exists) but the null default sink still replaces the renderer's
+     * sink, and the video freezes for the rest of the call. LiveKit always signals SSRCs in the SDP,
+     * so the default stream is never needed.
+     *
+     * `WebRTC-IceHandshakeDtls` is left out on purpose: it is already off from the second room on.
+     */
+    private const val FACTORY_FIELD_TRIALS = "WebRTC-Video-DiscardPacketsWithUnknownSsrc/Enabled/"
+
+    /**
      * Certain classes require libwebrtc to be initialized prior to use.
      *
      * If your provision depends on libwebrtc initialization, just add it
@@ -379,6 +398,7 @@ internal object RTCModule {
     ): PeerConnectionFactoryManager {
         return executeBlockingOnRTCThread(LibWebrtcInitializationThreadToken) {
             val peerConnectionFactory = PeerConnectionFactory.builder()
+                .setFieldTrials(FACTORY_FIELD_TRIALS)
                 .setAudioDeviceModule(audioDeviceModule)
                 .setAudioProcessingFactory(audioProcessingFactory)
                 .setVideoEncoderFactory(videoEncoderFactory)
